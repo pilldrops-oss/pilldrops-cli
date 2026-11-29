@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -431,6 +432,48 @@ func TestConnectorRunDialsOnlyAnnouncedTargets(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if otherHit.Load() {
 		t.Fatal("the second listener saw a connection")
+	}
+}
+
+func TestConnectorKeepsADataConnectionOpenUntilTheHubCloses(t *testing.T) {
+	app := listenOnce(t)
+	go func() {
+		c, err := app.l.Accept()
+		if err != nil {
+			return
+		}
+		_, _ = io.ReadFull(c, make([]byte, 4))
+		_, _ = io.WriteString(c, "pong")
+		_ = c.Close()
+	}()
+	f := newFakeConnectorServer(t, true)
+	go authedCLI(t, f.srv, "connector", "run", "prod", "db=127.0.0.1:"+app.port)
+	f.waitHello(t)
+	f.send(t, map[string]any{"type": "open", "id": strings.Repeat("0", 31) + "1", "proto": "tcp", "target": "db", "port": app.portInt})
+	var c *websocket.Conn
+	select {
+	case c = <-f.dataConns:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no data connection")
+	}
+	defer c.Close()
+	c.SetCloseHandler(func(int, string) error { return nil })
+	conn := &wsConn{ws: c}
+	_, _ = conn.Write([]byte("ping"))
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if got, err := io.ReadAll(conn); err != nil || string(got) != "pong" {
+		t.Fatalf("reply %q, %v", got, err)
+	}
+	raw := c.UnderlyingConn()
+	_ = raw.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	var ne net.Error
+	if _, err := raw.Read(make([]byte, 1)); !errors.As(err, &ne) || !ne.Timeout() {
+		t.Fatalf("the connector dropped the socket before the hub closed: %v", err)
+	}
+	_ = conn.CloseWrite()
+	_ = raw.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := io.Copy(io.Discard, raw); err != nil {
+		t.Fatalf("the connector kept the socket after the hub closed: %v", err)
 	}
 }
 
