@@ -102,10 +102,11 @@ func cmdPrivate(c *cmdCtx, args []string) int {
 	return ExitUsage
 }
 
-// oldServerGrants explains the 404 a server without tag grants gives.
+// oldServerGrants explains the 404 a server without tag grants gives: the
+// router's, with no error message, unlike "connector not found" and the like.
 func oldServerGrants(err error) error {
 	var apiErr *APIError
-	if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
+	if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound && apiErr.Msg == http.StatusText(http.StatusNotFound) {
 		return hintedError{"this server predates tag grants",
 			"upgrade the server, or grant one sandbox at a time with `pilldrops sandbox grant`"}
 	}
