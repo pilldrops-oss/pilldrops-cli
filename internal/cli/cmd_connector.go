@@ -733,11 +733,13 @@ func (s *connectorSession) serveConn(ctx context.Context, connURL, id, label, ad
 	start := time.Now()
 	var toTarget, fromTarget int64
 	done := make(chan struct{}, 2)
-	go func() { toTarget, _ = io.Copy(local, remote); done <- struct{}{} }()
-	go func() { fromTarget, _ = io.Copy(remote, local); done <- struct{}{} }()
+	go func() { toTarget, _ = io.Copy(local, remote); _ = local.Close(); done <- struct{}{} }()
+	go func() {
+		fromTarget, _ = io.Copy(remote, local)
+		remote.finishWrites()
+		done <- struct{}{}
+	}()
 	<-done
-	_ = local.Close()
-	_ = remote.Close()
 	<-done
 	s.logf("%s  %d B in, %d B out, %s\n", label, toTarget, fromTarget, time.Since(start).Round(time.Millisecond))
 }

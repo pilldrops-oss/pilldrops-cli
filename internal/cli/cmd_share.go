@@ -26,6 +26,7 @@ const (
 	shareDialLocal  = 5 * time.Second
 	sharePongWait   = 90 * time.Second
 	shareWarnEvery  = 10 * time.Second
+	shareCloseWait  = 5 * time.Second
 )
 
 var shareOpenID = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -271,11 +272,14 @@ func (s *shareSession) serveConn(ctx context.Context, id string) {
 	}
 	defer func() { _ = app.Close() }()
 	done := make(chan struct{}, 2)
-	go func() { _, _ = io.Copy(app, remote); done <- struct{}{} }()
-	go func() { _, _ = io.Copy(remote, app); done <- struct{}{} }()
-	select {
-	case <-done:
-	case <-ctx.Done():
+	go func() { _, _ = io.Copy(app, remote); _ = app.Close(); done <- struct{}{} }()
+	go func() { _, _ = io.Copy(remote, app); remote.finishWrites(); done <- struct{}{} }()
+	for range 2 {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return
+		}
 	}
 }
 

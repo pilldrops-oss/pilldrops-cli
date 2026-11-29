@@ -55,9 +55,22 @@ func (c *wsConn) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (c *wsConn) Close() error {
-	_ = c.ws.WriteControl(websocket.CloseMessage,
+// CloseWrite sends the close frame and leaves the socket open for reading.
+func (c *wsConn) CloseWrite() error {
+	return c.ws.WriteControl(websocket.CloseMessage,
 		websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
+}
+
+// finishWrites closes the sending side once the app is done. Dropping the
+// socket right after the last frame can lose that frame on its way through the
+// proxies in front of the server, so reads go on until the server closes too.
+func (c *wsConn) finishWrites() {
+	_ = c.CloseWrite()
+	_ = c.ws.SetReadDeadline(time.Now().Add(shareCloseWait))
+}
+
+func (c *wsConn) Close() error {
+	_ = c.CloseWrite()
 	return c.ws.Close()
 }
 

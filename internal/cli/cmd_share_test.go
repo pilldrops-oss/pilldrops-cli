@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -208,6 +209,33 @@ func TestShareReachesAnAppBoundOnlyToIPv6Loopback(t *testing.T) {
 	buf := make([]byte, 2)
 	if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "v6" {
 		t.Fatalf("echo = %q %v", buf, err)
+	}
+}
+
+func TestShareKeepsADataConnectionOpenUntilTheServerCloses(t *testing.T) {
+	f := newFakeShareServer(t, true)
+	l := listen(t, "tcp", "127.0.0.1:0")
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		_, _ = io.WriteString(c, "bye")
+		_ = c.Close()
+	}()
+	runSession(t, f, portOf(l))
+	conn := f.open(t, strings.Repeat("e", 32))
+	defer conn.Close()
+	conn.ws.SetCloseHandler(func(int, string) error { return nil })
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if got, err := io.ReadAll(conn); err != nil || string(got) != "bye" {
+		t.Fatalf("reply %q, %v", got, err)
+	}
+	raw := conn.ws.UnderlyingConn()
+	_ = raw.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	var ne net.Error
+	if _, err := raw.Read(make([]byte, 1)); !errors.As(err, &ne) || !ne.Timeout() {
+		t.Fatalf("the CLI dropped the socket before the server closed: %v", err)
 	}
 }
 
