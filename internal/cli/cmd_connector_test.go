@@ -1241,6 +1241,22 @@ func TestPrivateGrantTakesFlagsAnywhere(t *testing.T) {
 	}
 }
 
+func TestPrivateGrantPassesOnTheServersOwnNotFound(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/capabilities" {
+			_, _ = io.WriteString(w, `{"private_access":true,"features":[]}`)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"error":"connector not found"}`)
+	}))
+	t.Cleanup(srv.Close)
+	code, _, errS := authedCLI(t, srv, "private", "grant", "--tag", "b", "nope/db")
+	if code == ExitOK || !strings.Contains(errS, "connector not found") || strings.Contains(errS, "predates") {
+		t.Errorf("%d %q", code, errS)
+	}
+}
+
 func TestPrivateGrantsOnAServerWithoutThemSaysSo(t *testing.T) {
 	f := newFakeConnectorServer(t, true)
 	old := http.NewServeMux()
