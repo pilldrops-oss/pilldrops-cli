@@ -33,6 +33,14 @@
         "description": "jump the queue",
         "type": "boolean"
       },
+      "ref": {
+        "description": "branch, tag or SHA to clone with repo",
+        "type": "string"
+      },
+      "repo": {
+        "description": "with thread new: a git URL the chat works in, cloned on its own branch with the sandbox's GIT_TOKEN",
+        "type": "string"
+      },
       "sandbox_id": {
         "description": "sandbox id of an agent template",
         "type": "string"
@@ -129,6 +137,35 @@
     },
     "required": [
       "sandbox_id"
+    ],
+    "type": "object"
+  },
+  "agent_pull_request": {
+    "properties": {
+      "body": {
+        "description": "pull request description",
+        "type": "string"
+      },
+      "chat_id": {
+        "description": "the turn id agent_ask returned when it started the chat",
+        "type": "string"
+      },
+      "draft": {
+        "description": "open it as a draft",
+        "type": "boolean"
+      },
+      "sandbox_id": {
+        "description": "sandbox id of an agent template",
+        "type": "string"
+      },
+      "title": {
+        "description": "title and commit message; default the chat's first message",
+        "type": "string"
+      }
+    },
+    "required": [
+      "sandbox_id",
+      "chat_id"
     ],
     "type": "object"
   },

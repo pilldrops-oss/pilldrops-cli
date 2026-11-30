@@ -26,8 +26,9 @@ func agentVerbs() []apiVerb {
 	turnCols := []string{"id", "state", "mode", "thread", "request"}
 	verbs := []apiVerb{
 		{sub: "budget", args: "<id> [--cap USD]", method: "GET", path: agentBase + "/budget", flags: agentBudgetFlags},
-		{sub: "ask", args: "<id> <message> [--mode supervised|guided|autonomous] [--thread T] [--priority] [--wait]",
+		{sub: "ask", args: "<id> <message> [--mode supervised|guided|autonomous] [--thread T] [--repo URL [--ref R]] [--priority] [--wait]",
 			path: agentBase + "/turns", flags: agentAskFlags},
+		{sub: "pr", args: "<id> <chat> [--title T] [--body B] [--draft]", method: "POST", path: agentBase + "/chats/%s/pull-request", flags: agentPRFlags},
 		{sub: "turns", args: "<id>", method: "GET", path: agentBase + "/turns", rows: "turns", cols: turnCols, envelope: true},
 		{sub: "turn", args: "<id> <turn>", method: "GET", path: agentBase + "/turns/%s"},
 		{sub: "interrupt", args: "<id> <turn> [--grace N]", method: "POST", path: agentBase + "/turns/%s/interrupt", flags: agentInterruptFlags},
@@ -149,7 +150,18 @@ func agentAskFlags(fs *flag.FlagSet) func(*verbCall) error {
 	thread := fs.String("thread", "", "latest (default), new, or a thread id")
 	priority := fs.Bool("priority", false, "jump the queue")
 	wait := fs.Bool("wait", false, "wait for the turn to finish and exit 1 if it did not succeed")
+	repo := fs.String("repo", "", "start a new chat in its own clone of this git URL, on its own branch")
+	ref := fs.String("ref", "", "branch, tag or SHA to clone with --repo")
 	return func(v *verbCall) error {
+		if *ref != "" && *repo == "" {
+			return fmt.Errorf("--ref needs --repo")
+		}
+		if *repo != "" {
+			if *thread != "" && *thread != "new" {
+				return fmt.Errorf("--repo starts a new chat; it cannot continue --thread %s", *thread)
+			}
+			*thread = "new"
+		}
 		switch *mode {
 		case "", "supervised", "guided", "autonomous":
 		default:
@@ -164,6 +176,12 @@ func agentAskFlags(fs *flag.FlagSet) func(*verbCall) error {
 		}
 		if *priority {
 			body["priority"] = true
+		}
+		if *repo != "" {
+			body["repo"] = *repo
+		}
+		if *ref != "" {
+			body["ref"] = *ref
 		}
 		v.method, v.body = "POST", body
 		// Submitting may first have to resume a paused workstation.
@@ -184,6 +202,28 @@ func agentAskFlags(fs *flag.FlagSet) func(*verbCall) error {
 			}
 			return v.waitForTurn(turn.ID)
 		}
+		return nil
+	}
+}
+
+func agentPRFlags(fs *flag.FlagSet) func(*verbCall) error {
+	title := fs.String("title", "", "pull request title and commit message; the chat's first message by default")
+	body := fs.String("body", "", "pull request description")
+	draft := fs.Bool("draft", false, "open it as a draft")
+	return func(v *verbCall) error {
+		payload := map[string]any{}
+		if *title != "" {
+			payload["title"] = *title
+		}
+		if *body != "" {
+			payload["body"] = *body
+		}
+		if *draft {
+			payload["draft"] = true
+		}
+		v.body = payload
+		// Commits, pushes and calls GitHub from inside the sandbox.
+		slow(v.cl)
 		return nil
 	}
 }

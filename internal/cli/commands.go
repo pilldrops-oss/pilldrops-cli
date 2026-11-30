@@ -326,7 +326,11 @@ history <id>           one past sandbox: charge, runtime, logs`,
 agent budget <id> [--cap USD]   read or set the daily spend cap (0 clears it)
 agent ask <id> <message> [--mode supervised|guided|autonomous] [--thread T]
                        [--priority] [--wait]   submit a turn; --wait polls until it
-                       ends, prints its response, and exits 1 unless it succeeded
+                       ends, prints its response, and exits 1 unless it succeeded.
+                       --repo URL [--ref R] starts a new chat in its own clone, on
+                       its own branch (uses the sandbox's GIT_TOKEN)
+agent pr <id> <chat> [--title T] [--body B] [--draft]   commit a repo chat's
+                       changes, push its branch and open a GitHub pull request
 agent turn <id> <turn>; agent thread <id> <thread>
 agent interrupt <id> <turn> [--grace N]; agent dequeue <id> <turn> --confirm
 agent events <id> [--since N] [-f]   the journal; without -f it stops when the

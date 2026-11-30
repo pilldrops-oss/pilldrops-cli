@@ -371,3 +371,37 @@ func TestAPIRefusesWhatIsNotV1(t *testing.T) {
 		t.Fatalf("%d requests sent", calls)
 	}
 }
+
+// --repo starts a new chat, so it implies --thread new and cannot continue one.
+func TestAgentAskRepoAndPullRequest(t *testing.T) {
+	var body map[string]any
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.Method + " " + r.URL.Path
+		body = nil
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte(`{"turn_id":"t1","url":"https://github.com/acme/app/pull/7","number":7}`))
+	}))
+	defer srv.Close()
+
+	code, _, errS := authedCLI(t, srv, "agent", "ask", "sb_1", "fix it", "--repo", "https://github.com/acme/app", "--ref", "main")
+	if code != ExitOK || body["thread"] != "new" || body["repo"] != "https://github.com/acme/app" || body["ref"] != "main" {
+		t.Fatalf("exit %d body %v stderr %s", code, body, errS)
+	}
+	for _, args := range [][]string{
+		{"agent", "ask", "sb_1", "x", "--repo", "https://github.com/acme/app", "--thread", "t9"},
+		{"agent", "ask", "sb_1", "x", "--ref", "main"},
+	} {
+		if code, _, _ := authedCLI(t, srv, args...); code != ExitUsage {
+			t.Errorf("%v = %d, want usage", args, code)
+		}
+	}
+
+	code, out, errS := authedCLI(t, srv, "agent", "pr", "sb_1", "t1", "--title", "Fix CI", "--draft")
+	if code != ExitOK || path != "POST /v1/sandboxes/sb_1/agent/chats/t1/pull-request" || body["title"] != "Fix CI" || body["draft"] != true {
+		t.Fatalf("exit %d path %s body %v stderr %s", code, path, body, errS)
+	}
+	if !strings.Contains(out, "pull/7") {
+		t.Errorf("stdout = %s", out)
+	}
+}
