@@ -75,6 +75,8 @@ run commands directly. `pilldrops shell <id>` still means `connect <id>`.
 pilldrops volume create data --size-mb 1024  # a disk that outlives its sandbox
 pilldrops sandbox create --volume <vol-id>:/data
 pilldrops agent ask <id> 'fix the failing test' --wait   # exits 1 unless the turn succeeded
+pilldrops agent ask <id> 'fix the failing test' --repo https://github.com/you/app --wait   # its own clone and branch
+pilldrops agent pr <id> <chat> --draft   # the chat id is the turn id the ask printed
 pilldrops agent events <id> -f
 pilldrops agent token create <id> --scope agent:read --ttl 3600
 pilldrops cron create <id> '0 3 * * *' 'make backup' --name nightly
