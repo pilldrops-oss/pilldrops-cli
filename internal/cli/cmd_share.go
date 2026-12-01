@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
 	"os/signal"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -19,7 +21,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-const shareUsage = `usage: pilldrops share <port> [--ttl <duration>]`
+const shareUsage = `usage: pilldrops share <port> [--ttl <duration, e.g. 2h or 7d>]`
 
 const (
 	shareBackoffMax = 30 * time.Second
@@ -40,6 +42,32 @@ type shareCreated struct {
 	ExpiresAt   int64  `json:"expires_at"`
 }
 
+// parseShareTTL reads a Go duration or a whole number of days such as 7d.
+func parseShareTTL(s string) (time.Duration, bool) {
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		n, err := strconv.ParseInt(days, 10, 64)
+		if err != nil || n <= 0 || n > math.MaxInt64/int64(24*time.Hour) {
+			return 0, false
+		}
+		return time.Duration(n) * 24 * time.Hour, true
+	}
+	d, err := time.ParseDuration(s)
+	return d, err == nil && d > 0
+}
+
+// shareExpiryLine tells the user how long the link lives; 0 is a link that never expires.
+func shareExpiryLine(expiresAt int64, now time.Time) string {
+	if expiresAt == 0 {
+		return "No expiry: the link lives until you stop it. Press Ctrl-C to stop."
+	}
+	at := time.Unix(expiresAt, 0).Local()
+	layout := "Jan 2 15:04"
+	if at.Year() != now.Year() {
+		layout = "Jan 2 2006 15:04"
+	}
+	return fmt.Sprintf("Expires %s. Press Ctrl-C to stop.", at.Format(layout))
+}
+
 // cmdShare gives an app on this machine a public URL until stopped. The server
 // never names a host or port: the only thing this ever dials is <port> on loopback.
 func cmdShare(c *cmdCtx, args []string) int {
@@ -48,8 +76,8 @@ func cmdShare(c *cmdCtx, args []string) int {
 		switch a := args[i]; {
 		case a == "--ttl" && i+1 < len(args):
 			i++
-			d, err := time.ParseDuration(args[i])
-			if err != nil || d <= 0 {
+			d, ok := parseShareTTL(args[i])
+			if !ok {
 				fmt.Fprintln(c.stderr, shareUsage)
 				return ExitUsage
 			}
@@ -101,7 +129,7 @@ func cmdShare(c *cmdCtx, args []string) int {
 		printJSON(c.stdout, map[string]any{"url": sh.URL, "name": sh.Name, "expires_at": sh.ExpiresAt})
 	} else if !c.quiet {
 		fmt.Fprintf(c.stdout, "%s -> localhost:%d\n", sh.URL, port)
-		fmt.Fprintf(c.stdout, "Expires %s. Press Ctrl-C to stop.\n", time.Unix(sh.ExpiresAt, 0).Local().Format("Jan 2 15:04"))
+		fmt.Fprintln(c.stdout, shareExpiryLine(sh.ExpiresAt, time.Now()))
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -110,7 +138,11 @@ func cmdShare(c *cmdCtx, args []string) int {
 	reason := ss.run(ctx)
 	if reason == "" {
 		if err := cl.JSON("DELETE", "/v1/shares/"+url.PathEscape(sh.ID), nil, nil); err != nil {
-			fmt.Fprintf(c.stderr, "could not close the link; it ends at its expiry: %v\n", err)
+			if sh.ExpiresAt == 0 {
+				fmt.Fprintf(c.stderr, "could not close the link; stop it in the dashboard's Tunnels tab: %v\n", err)
+			} else {
+				fmt.Fprintf(c.stderr, "could not close the link; it ends at its expiry: %v\n", err)
+			}
 		}
 		return ExitOK
 	}

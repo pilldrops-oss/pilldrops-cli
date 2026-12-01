@@ -358,6 +358,7 @@ func TestShareCommandChecksItsArguments(t *testing.T) {
 	for _, args := range [][]string{
 		{"share"}, {"share", "nope"}, {"share", "0"}, {"share", "70000"},
 		{"share", "3000", "--ttl", "soon"}, {"share", "3000", "--bad"},
+		{"share", "3000", "--ttl", "0d"}, {"share", "3000", "--ttl", "-2h"}, {"share", "3000", "--ttl", "0"},
 	} {
 		if code, _, _ := authedCLI(t, f.srv, args...); code != ExitUsage {
 			t.Errorf("%v = %d, want usage", args, code)
@@ -458,5 +459,33 @@ func TestShareStaysUpOnKeepalivesAlone(t *testing.T) {
 	}
 	if n := f.ctrlCount.Load(); n != 1 {
 		t.Fatalf("connected %d times, want no reconnect while keepalives arrive", n)
+	}
+}
+
+func TestParseShareTTL(t *testing.T) {
+	for in, want := range map[string]time.Duration{
+		"90m": 90 * time.Minute, "2h": 2 * time.Hour, "7d": 7 * 24 * time.Hour, "365d": 365 * 24 * time.Hour,
+	} {
+		if got, ok := parseShareTTL(in); !ok || got != want {
+			t.Errorf("%s = %v %v, want %v", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"", "0", "0d", "-1d", "1.5d", "d", "soon", "999999999999d"} {
+		if _, ok := parseShareTTL(in); ok {
+			t.Errorf("%q parsed", in)
+		}
+	}
+}
+
+func TestShareExpiryLine(t *testing.T) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.Local)
+	if got := shareExpiryLine(0, now); !strings.HasPrefix(got, "No expiry") {
+		t.Fatalf("never = %q", got)
+	}
+	if got := shareExpiryLine(now.Add(2*time.Hour).Unix(), now); got != "Expires Dec 1 12:00. Press Ctrl-C to stop." {
+		t.Fatalf("today = %q", got)
+	}
+	if got := shareExpiryLine(now.AddDate(0, 1, 0).Unix(), now); got != "Expires Jan 1 2027 10:00. Press Ctrl-C to stop." {
+		t.Fatalf("next year = %q", got)
 	}
 }

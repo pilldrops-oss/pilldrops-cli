@@ -172,9 +172,10 @@ sandbox rm <id> --confirm     destroy it and its disk; --confirm is required
 		},
 		{
 			name: "share", run: cmdShare, humanOnly: true,
-			help: `share <port> [--ttl 8h]   a public URL for an app on this machine, until you press
-                       Ctrl-C. Anyone with the link can open it. Not the same as
-                       sandbox share <id>, which sets a sandbox's visibility`,
+			help: `share <port> [--ttl 7d]   a public URL for an app on this machine, until you press
+                       Ctrl-C or --ttl (2h, 90m, 7d) runs out. Anyone with the link
+                       can open it. Not the same as sandbox share <id>, which sets
+                       a sandbox's visibility`,
 			example: `pilldrops --json version`, // it runs until stopped, so the sweep cannot hold it
 		},
 		{
