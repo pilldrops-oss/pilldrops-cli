@@ -116,6 +116,16 @@ claude mcp add pilldrops -- pilldrops mcp
 ツールとして提供します。`pkg/mcp` は同じサーバーをライブラリにしたもので、
 組み込みたいサーバー向けに HTTP トランスポートを備えています。
 
+## CLI が送る情報
+
+すべてのリクエストに `User-Agent: pilldrops-cli/<version> (<os>/<arch>)` が付きます。
+コーディングエージェントが CLI を実行しているときは ` agent/<name>`（例:
+`agent/claude-code`）が加わり、`sandbox create` には `cli-agent` の印が付きます。
+これでサービスはエージェントの実行とあなた自身の実行を区別できます。
+エージェント名は `AI_AGENT` または `AGENT` から、なければ Claude Code、Cursor、
+Gemini CLI、Codex が設定する変数から読み取ります。`AI_AGENT=0` を設定すると
+エージェント名は送られません。お使いのマシンについてそれ以外の情報は加わりません。
+
 ## 構成
 
 - `cmd/pilldrops` — CLI 本体です。バージョンは `internal/cli/version.go` にあり、
