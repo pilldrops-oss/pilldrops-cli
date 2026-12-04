@@ -123,6 +123,16 @@ claude mcp add pilldrops -- pilldrops mcp
 dabei den gespeicherten Login. `pkg/mcp` ist derselbe Server als Bibliothek, mit
 einem HTTP-Transport für Server, die ihn einbinden wollen.
 
+## Was die CLI mitsendet
+
+Jede Anfrage trägt `User-Agent: pilldrops-cli/<version> (<os>/<arch>)`. Wenn ein
+Coding-Agent die CLI ausführt, kommt ` agent/<name>` dazu (zum Beispiel
+`agent/claude-code`), und `sandbox create` wird als `cli-agent` markiert. So
+kann der Dienst die Läufe eines Agenten von Ihren unterscheiden. Der Agent wird
+aus `AI_AGENT` oder `AGENT` gelesen, danach aus den Variablen, die Claude Code,
+Cursor, Gemini CLI und Codex setzen. Mit `AI_AGENT=0` wird kein Agentenname
+gesendet. Weitere Angaben zu Ihrem Rechner kommen nicht hinzu.
+
 ## Aufbau
 
 - `cmd/pilldrops` — die CLI. Ihre Version steht in `internal/cli/version.go`;
