@@ -59,6 +59,7 @@ func (c *Client) raw(ctx context.Context, method, path string, body []byte, cont
 		if err != nil {
 			return nil, 0, err
 		}
+		req.Header.Set("User-Agent", userAgent())
 		if c.Key != "" {
 			req.Header.Set("Authorization", "Bearer "+c.Key)
 		}
@@ -110,6 +111,7 @@ func (c *Client) Stream(path string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("User-Agent", userAgent())
 	req.Header.Set("Authorization", "Bearer "+c.Key)
 	req.Header.Set("Accept", "text/event-stream")
 	resp, err := (&http.Client{}).Do(req)

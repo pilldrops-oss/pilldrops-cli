@@ -207,8 +207,8 @@ func cmdSandbox(c *cmdCtx, args []string) int {
 			}
 			mounts = append(mounts, map[string]string{"id": id, "path": path})
 		}
-		// client tags this create as agent-originated (CLI) for creation attribution.
-		req := map[string]any{"template": *tmpl, "vcpu": *vcpu, "memory_mb": *mem, "timeout": *timeout, "client": "cli"}
+		// client tags where this create came from, for creation attribution.
+		req := map[string]any{"template": *tmpl, "vcpu": *vcpu, "memory_mb": *mem, "timeout": *timeout, "client": createClient()}
 		if *idle != 0 {
 			req["idle_timeout"] = *idle
 		}
