@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 )
 
 // Exit codes — the CLI's contract with scripts and AI agents. exec is the one
@@ -48,6 +49,10 @@ func (c *cmdCtx) client() (*Client, error) {
 
 var errNotLoggedIn = errors.New("not logged in — run `pilldrops login`")
 
+// planRefusal tells a 403 about the plan from one about access (a file the run
+// user cannot write, an operator-only route), which share the status.
+var planRefusal = regexp.MustCompile(`(?i)\b(plan|limits?|quota|credits?|upgrade)\b`)
+
 // hint maps an error to the exact next command that unblocks it. Agents (and
 // humans) act on these verbatim, so keep them copy-pasteable.
 func hint(err error) string {
@@ -68,8 +73,10 @@ func hint(err error) string {
 			return "credential rejected — re-run `pilldrops login`, or check PILLDROPS_API_KEY"
 		case apiErr.Status == 404:
 			return "check the id with `pilldrops sandbox ls`; destroyed sandboxes are in `pilldrops history`"
-		case apiErr.Status == 402 || apiErr.Status == 403:
+		case apiErr.Status == 402 || apiErr.Status == 403 && planRefusal.MatchString(apiErr.Msg):
 			return "plan/limit issue — `pilldrops usage` shows consumption vs your plan caps"
+		case apiErr.Status == 403:
+			return "refused — the message says what is not allowed"
 		case apiErr.Status == 429:
 			return "rate limited — wait a few seconds and retry"
 		case apiErr.Status == 501:

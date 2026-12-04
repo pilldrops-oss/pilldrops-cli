@@ -60,3 +60,28 @@ func TestServer401MapsToExitAuth(t *testing.T) {
 		t.Fatalf("code = %d, want %d", code, ExitAuth)
 	}
 }
+
+// A 403 is not always about the plan: a file the sandbox user cannot write was
+// reported as "plan/limit issue" and sent people to `pilldrops usage`.
+func TestForbiddenHintFollowsTheMessage(t *testing.T) {
+	cases := []struct {
+		status   int
+		msg      string
+		wantPlan bool
+	}{
+		{403, "permission denied: write workspace/app.tgz: mkdir: Permission denied", false},
+		{403, "only the control plane may evict a sandbox", false},
+		{403, "sandbox limit reached", true},
+		{403, "plan 'free' includes no persistent workstations — upgrade to keep a sandbox", true},
+		{402, "out of credits", true},
+	}
+	for _, c := range cases {
+		got := hint(&APIError{Status: c.status, Msg: c.msg})
+		if isPlan := strings.Contains(got, "plan/limit"); isPlan != c.wantPlan {
+			t.Errorf("hint(%d %q) = %q, plan hint %v, want %v", c.status, c.msg, got, isPlan, c.wantPlan)
+		}
+		if !c.wantPlan && !strings.Contains(got, "refused") {
+			t.Errorf("hint(%d %q) = %q, want it to point at the message", c.status, c.msg, got)
+		}
+	}
+}
