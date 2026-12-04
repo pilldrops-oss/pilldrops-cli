@@ -161,14 +161,31 @@ sandbox rm <id> --confirm     destroy it and its disk; --confirm is required
 			example: `pilldrops --json exec $SB -- echo catalog-example`,
 		},
 		{
-			name: "connect", aliases: []string{"ssh"}, run: cmdConnect,
+			name: "connect", run: cmdConnect,
 			help: `connect <id>           interactive shell (a real PTY: editors, pagers, REPLs and
                        installers work, unlike exec which buffers one command).
-                       ssh is an alias. --print emits the websocket URL instead`,
+                       --print emits the websocket URL instead. For real SSH (scp,
+                       rsync, editors) a person runs pilldrops ssh <id>, which
+                       sets up ssh-proxy as the ProxyCommand`,
 			// A session blocks forever; --print exercises the whole lookup —
 			// GET the sandbox, find terminal_url, build the websocket URL —
 			// without holding the sweep open.
 			example: `pilldrops --json connect $SB --print`,
+		},
+		{
+			name: "ssh", run: cmdSSH, humanOnly: true,
+			help: `ssh <id> [--setup] [-- <ssh args>]   real SSH: adds your ~/.ssh key to the
+                       sandbox, writes a Host <id>.pilldrops entry (~/.ssh/pilldrops_config),
+                       then runs ssh, so scp, rsync and VS Code Remote-SSH work by
+                       that name. --setup stops before connecting. With no ssh
+                       client or key here it opens connect instead`,
+			example: `pilldrops --json version`, // it writes ~/.ssh and holds a session
+		},
+		{
+			name: "ssh-proxy", run: cmdSSHProxy, humanOnly: true,
+			help: `ssh-proxy <id>         the ProxyCommand ssh runs: carries stdin and stdout to the
+                       sandbox's SSH port`,
+			example: `pilldrops --json version`, // ssh drives it over stdin and stdout
 		},
 		{
 			name: "share", run: cmdShare, humanOnly: true,
