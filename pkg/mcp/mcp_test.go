@@ -123,6 +123,23 @@ func TestAuthErrorSurfacesActionableHint(t *testing.T) {
 	}
 }
 
+func TestForbiddenHintIsAPlanHintOnlyForPlanRefusals(t *testing.T) {
+	for _, c := range []struct {
+		body     string
+		wantPlan bool
+	}{
+		{`{"error":"permission denied: write workspace/x: mkdir: Permission denied"}`, false},
+		{`{"error":"sandbox limit reached"}`, true},
+	} {
+		fb := &fakeBackend{status: 403, resp: c.body}
+		v := rpc(t, fb.fn(), "tools/call", map[string]any{"name": "list_sandboxes"})
+		text := v["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+		if strings.Contains(text, "plan/limit") != c.wantPlan {
+			t.Errorf("%s: %q, want plan hint %v", c.body, text, c.wantPlan)
+		}
+	}
+}
+
 func TestNotificationsProduceNoResponse(t *testing.T) {
 	out := HandleMessage([]byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`), (&fakeBackend{status: 200}).fn())
 	if out != nil {

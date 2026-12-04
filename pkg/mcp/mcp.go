@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,6 +31,10 @@ const ServerVersion = "1.17.0"
 // protocolVersions we accept, newest first; initialize echoes the client's
 // version when supported, else offers our newest.
 var protocolVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
+
+// planRefusal tells a 403 about the plan from one about access (a file the run
+// user cannot write, an operator-only route), which share the status.
+var planRefusal = regexp.MustCompile(`(?i)\b(plan|limits?|quota|credits?|upgrade)\b`)
 
 // Backend performs one platform API call on behalf of a tool. status is the
 // HTTP status (0 when err != nil), body the raw response. Implementations:
@@ -222,8 +227,10 @@ func apiCall(be Backend, method, path string, body []byte, ctype string) ([]byte
 				"(dashboard → API keys). stdio transport: run `pilldrops login --key <key>` first."
 		case status == 404:
 			hint = " — sandbox gone or id wrong; list_sandboxes shows active ones."
-		case status == 402 || status == 403:
+		case status == 402 || status == 403 && planRefusal.MatchString(e.Error):
 			hint = " — plan/limit issue; get_usage shows consumption vs caps."
+		case status == 403:
+			hint = " — refused; the message says what is not allowed."
 		case status >= 500:
 			hint = " — server-side; retry once before giving up."
 		}
