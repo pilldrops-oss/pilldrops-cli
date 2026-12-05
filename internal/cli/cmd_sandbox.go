@@ -49,11 +49,12 @@ var knownSandboxSub = map[string]bool{
 	// and it is the word our own set-hibernate timer already uses.
 	"hibernate":   true,
 	"set-timeout": true, "set-idle": true, "set-hibernate": true,
+	"resize": true,
 }
 
 // sandboxSubUsage is the full subcommand list, in the order the top-level help
 // introduces them. Keep it in step with knownSandboxSub above.
-const sandboxSubUsage = "create|ls|get|open|rename|rm|pause|hibernate|standby|resume|refresh|fork|share|unshare|grant|revoke|ports|set-port|set-timeout|set-idle|set-hibernate|expose|forwards|unexpose|networks|integrations"
+const sandboxSubUsage = "create|ls|get|open|rename|rm|pause|hibernate|standby|resume|refresh|fork|share|unshare|grant|revoke|ports|set-port|set-timeout|set-idle|set-hibernate|resize|expose|forwards|unexpose|networks|integrations"
 
 // sandboxVisibility flips a sandbox between private and org-visible. Sharing
 // removes the agent logins inside it first and prints what went; unsharing
@@ -413,6 +414,35 @@ func cmdSandbox(c *cmdCtx, args []string) int {
 		}
 		if *keepPrivate {
 			return copyPrivateGrants(c, cl, fs.Arg(0), str(out["id"]))
+		}
+		return ExitOK
+
+	case "resize":
+		fs := flag.NewFlagSet("resize", flag.ContinueOnError)
+		fs.SetOutput(c.stderr)
+		vcpu := fs.Int("vcpu", 0, "vCPUs (0 = keep)")
+		mem := fs.Int("mem", 0, "memory MB (0 = keep)")
+		storage := fs.Int("storage", 0, "disk MB (0 = keep; only grows)")
+		pos, err := parseMixed(fs, subArgs)
+		if err != nil || len(pos) != 1 || *vcpu+*mem+*storage == 0 {
+			fmt.Fprintln(c.stderr, "usage: pilldrops sandbox resize <id> [--vcpu N] [--mem MB] [--storage MB]   (reboots: files stay, processes restart)")
+			return ExitUsage
+		}
+		req := map[string]any{}
+		for k, v := range map[string]int{"vcpu": *vcpu, "memory_mb": *mem, "storage_mb": *storage} {
+			if v > 0 {
+				req[k] = v
+			}
+		}
+		var out map[string]any
+		if err := cl.JSON("POST", "/v1/sandboxes/"+pos[0]+"/resize", req, &out); err != nil {
+			return c.fail(err)
+		}
+		if c.jsonOut {
+			printJSON(c.stdout, out)
+		} else if !c.quiet {
+			// What was granted, which the plan may have lowered from what was asked.
+			fmt.Fprintf(c.stdout, "%s\t%s\t%v vCPU · %v MB · %v MB disk\n", pos[0], sandboxState(out), out["vcpu"], out["memory_mb"], out["storage_mb"])
 		}
 		return ExitOK
 

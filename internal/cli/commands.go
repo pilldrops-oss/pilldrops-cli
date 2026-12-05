@@ -103,7 +103,7 @@ func commandTable() []command {
 			name: "sandbox", run: cmdSandbox,
 			subs: []string{"create", "ls", "get", "rm", "pause", "resume", "fork", "open", "ports",
 				"set-port", "rename", "expose", "forwards", "unexpose", "networks", "standby",
-				"refresh", "set-timeout", "set-idle", "set-hibernate", "share", "unshare", "grant", "revoke"},
+				"refresh", "set-timeout", "set-idle", "set-hibernate", "resize", "share", "unshare", "grant", "revoke"},
 			optional: []optionalPart{
 				{feature: "volume", help: `sandbox create --volume <id>:<path> (xN)   attach a volume`},
 				{feature: "integrations", sub: "integrations", help: `sandbox integrations <id> [add|rm <server>... [--env K=V ...]]   its MCP servers. The
@@ -139,6 +139,9 @@ sandbox set-timeout <id> <secs>   hard lifetime from now (-1 = persistent, plan
                        permitting); set-idle <id> <secs> is the standby timer
                        and set-hibernate <id> <secs> the pause-to-disk one
                        (-1 = never, 0 = platform default)
+sandbox resize <id> [--vcpu N] [--mem MB] [--storage MB]   a new size within your
+                       plan; it reboots, so files stay and processes restart. A
+                       disk only grows
 sandbox grant|revoke <id> <connector>/<target>|subnet:<cidr>|dns:<suffix>
                        let it reach, or stop it reaching, a target (<target>.private),
                        a subnet or names under a suffix behind a connector
