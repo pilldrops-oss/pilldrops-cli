@@ -329,6 +329,27 @@ func platformTools() []tool {
 			},
 		},
 		{
+			name: "resize_sandbox",
+			desc: "Give a sandbox more (or fewer) vCPUs and memory, or a larger disk. The sandbox boots again " +
+				"to take the new size: its files stay, running processes start over and its start command " +
+				"runs again, so do not call this in the middle of a job. A disk only grows. Values above the " +
+				"plan's limits are lowered to them; the reply says what was granted. Give at least one field.",
+			schema: obj(sandboxArg(map[string]any{
+				"vcpu":       prop("integer", "vCPUs; omit to keep"),
+				"memory_mb":  prop("integer", "memory in MB; omit to keep"),
+				"storage_mb": prop("integer", "disk in MB; omit to keep; only grows"),
+			}), "sandbox_id"),
+			run: func(a map[string]any, be Backend) map[string]any {
+				body := map[string]any{}
+				for _, k := range []string{"vcpu", "memory_mb", "storage_mb"} {
+					if _, set := a[k]; set {
+						body[k] = num(a, k)
+					}
+				}
+				return call(be, "POST", sbPath(a, "/resize"), body)
+			},
+		},
+		{
 			name: "list_files",
 			desc: "List a directory in the sandbox workspace as structured entries (name, size, whether it " +
 				"is a directory) — use it to find your way around before read_file, rather than parsing ls " +

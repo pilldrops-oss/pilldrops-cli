@@ -1098,6 +1098,30 @@
     ],
     "type": "object"
   },
+  "resize_sandbox": {
+    "properties": {
+      "memory_mb": {
+        "description": "memory in MB; omit to keep",
+        "type": "integer"
+      },
+      "sandbox_id": {
+        "description": "sandbox id, e.g. sb_ab12cd",
+        "type": "string"
+      },
+      "storage_mb": {
+        "description": "disk in MB; omit to keep; only grows",
+        "type": "integer"
+      },
+      "vcpu": {
+        "description": "vCPUs; omit to keep",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "sandbox_id"
+    ],
+    "type": "object"
+  },
   "restore_sandbox": {
     "properties": {
       "backup": {
