@@ -747,7 +747,7 @@ func toolList() []tool {
 			schema: obj(map[string]any{}),
 			run:    simpleGet("/v1/usage"),
 		},
-	}, append(platformTools(), customerTools()...)...)
+	}, append(append(platformTools(), customerTools()...), androidTools()...)...)
 }
 
 func toolDefs(supported func(string) bool) []map[string]any {
@@ -778,6 +778,7 @@ func callTool(name string, args map[string]any, be Backend) map[string]any {
 // optionalToolFeatures ties tools to the feature group that serves them; a tool
 // matching none is core.
 var optionalToolFeatures = map[string][]string{
+	"android":       {"android_act", "android_install", "android_screen"},
 	"control-plane": {"add_domain", "create_project", "delete_project", "delete_secret", "delete_snapshot", "get_project", "grant_private_tag", "grant_private_target", "list_connectors", "list_domains", "list_project_runs", "list_projects", "list_secrets", "list_snapshots", "put_secret", "remove_domain", "revoke_private_grant", "revoke_private_target", "save_snapshot", "start_project_run"},
 	"agent":         {"agent_ask", "agent_decide_approval", "agent_get_turn", "agent_interrupt", "agent_list_approvals", "agent_list_turns", "agent_pull_request", "agent_status"},
 	"cron":          {"create_cron_job", "delete_cron_job", "list_cron_jobs", "run_cron_job", "toggle_cron_job"},

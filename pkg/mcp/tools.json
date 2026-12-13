@@ -181,6 +181,91 @@
     ],
     "type": "object"
   },
+  "android_act": {
+    "properties": {
+      "action": {
+        "description": "what to do",
+        "enum": [
+          "tap",
+          "swipe",
+          "type",
+          "key",
+          "open"
+        ],
+        "type": "string"
+      },
+      "duration_ms": {
+        "description": "swipe duration (default 300)",
+        "type": "integer"
+      },
+      "key": {
+        "description": "key name: home, back, enter, delete, tab, recents, menu, search, power, volume_up, volume_down, call",
+        "type": "string"
+      },
+      "package": {
+        "description": "app package to open, e.g. com.android.settings",
+        "type": "string"
+      },
+      "sandbox_id": {
+        "description": "sandbox id",
+        "type": "string"
+      },
+      "text": {
+        "description": "text to type",
+        "type": "string"
+      },
+      "x": {
+        "description": "tap or swipe start x",
+        "type": "integer"
+      },
+      "x2": {
+        "description": "swipe end x",
+        "type": "integer"
+      },
+      "y": {
+        "description": "tap or swipe start y",
+        "type": "integer"
+      },
+      "y2": {
+        "description": "swipe end y",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "sandbox_id",
+      "action"
+    ],
+    "type": "object"
+  },
+  "android_install": {
+    "properties": {
+      "sandbox_id": {
+        "description": "sandbox id",
+        "type": "string"
+      },
+      "url": {
+        "description": "http(s) URL of the APK",
+        "type": "string"
+      }
+    },
+    "required": [
+      "sandbox_id",
+      "url"
+    ],
+    "type": "object"
+  },
+  "android_screen": {
+    "properties": {
+      "sandbox_id": {
+        "description": "sandbox id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "sandbox_id"
+    ],
+    "type": "object"
+  },
   "create_backup": {
     "properties": {
       "sandbox_id": {
