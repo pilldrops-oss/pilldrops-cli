@@ -4,9 +4,34 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
+	"time"
 )
+
+// The server's foreground exec timeouts: the one it applies when none is sent,
+// and the most it allows.
+const (
+	serverDefaultExecTimeout = 120 * time.Second
+	serverMaxExecSeconds     = 600
+)
+
+// execAnswerMargin is how long past the command's own timeout exec waits for
+// the answer: room for the server to wake a paused sandbox (up to 90 s) and to
+// report one that never answered.
+var execAnswerMargin = 2 * time.Minute
+
+// execClientTimeout bounds a foreground exec by its --timeout rather than the
+// client's fixed 60 s, which cut longer commands off and let a shorter one wait
+// far past what was asked for.
+func execClientTimeout(seconds int) time.Duration {
+	t := time.Duration(min(seconds, serverMaxExecSeconds)) * time.Second
+	if seconds <= 0 {
+		t = serverDefaultExecTimeout
+	}
+	return t + execAnswerMargin
+}
 
 // pipedStdin reads standard input for the remote command. The whole of it: the
 // node takes stdin as one field of the request, so the command cannot start
@@ -171,6 +196,7 @@ func cmdExec(c *cmdCtx, args []string) int {
 		}
 		return ExitOK
 	}
+	cl.HTTP = &http.Client{Timeout: execClientTimeout(timeout)}
 	if err := cl.JSON("POST", "/v1/sandboxes/"+id+"/exec", req, &out); err != nil {
 		return c.fail(err)
 	}
