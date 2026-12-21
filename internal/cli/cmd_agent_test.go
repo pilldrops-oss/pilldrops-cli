@@ -274,9 +274,14 @@ func TestSandboxIntegrationsEditsTheWholeSet(t *testing.T) {
 	}
 }
 
+// A workstation with no agent supervisor still answers the blocking chat call.
 func TestChatSendsOrReads(t *testing.T) {
 	var body map[string]any
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/sandboxes/sb_1/agent/turns", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(501)
+		_, _ = w.Write([]byte(`{"error":"no supervisor","code":"agent_transport_unsupported"}`))
+	})
 	mux.HandleFunc("GET /v1/sandboxes/sb_1/chat", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"messages":[{"role":"user","text":"hello","at":1}]}`))
 	})

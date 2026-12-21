@@ -389,8 +389,8 @@ agent webhook add <id> <url> --event E ...; agent webhook rm <id> <hookID> --con
 		group("integrations", integrationVerbs(), `integrations           the MCP servers that can be switched on
                        (sandbox integrations <id> switches them)`,
 			`pilldrops --json integrations`).needs("integrations"),
-		group("chat", chatVerbs(), `chat <id> [message] [--autonomous] [--limit N]   with a message, send it and wait
-                       for the reply; without, print the transcript`,
+		group("chat", chatVerbs(), `chat <id> [message] [--autonomous] [--limit N]   with a message, send it as an agent
+                       turn and stream the reply; without, print the transcript`,
 			`pilldrops --json chat $SB`).needs("chat"),
 		group("chat-link", chatLinkVerbs(), `chat-link <id> [--read-only] [--autonomous]   a one-time code that pairs a messaging
                        app with this sandbox; chat-link rm <id> --confirm revokes every link`,

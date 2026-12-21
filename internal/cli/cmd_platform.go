@@ -1,13 +1,22 @@
 package cli
 
 import (
+	"bufio"
+	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
+	"os"
+	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
+	"time"
 )
 
 func volumeVerbs() []apiVerb {
@@ -283,13 +292,227 @@ func chatVerbs() []apiVerb {
 					v.path = withQuery(v.path, "limit", *limit)
 					return nil
 				}
-				// The server holds this request open for the whole turn.
-				slow(v.cl)
-				v.method, v.rows, v.text = "POST", "", printField("reply")
-				v.body = map[string]any{"message": v.pos[1], "autonomous": *autonomous}
+				v.run = func(v *verbCall) int { return v.chat(*autonomous) }
 				return nil
 			}
 		}}}
+}
+
+// chatStreamIdle is how long the event stream may stay silent before it counts
+// as dropped; the server sends a keepalive every 25 seconds.
+var chatStreamIdle = time.Minute
+
+// chat submits the message as an agent turn and prints its reply as it streams.
+// The turn runs on the workstation whatever happens to this connection.
+func (v *verbCall) chat(autonomous bool) int {
+	agent := "/v1/sandboxes/" + url.PathEscape(v.pos[0]) + "/agent"
+	body := map[string]any{"message": v.pos[1], "mode": "guided"}
+	if autonomous {
+		body["mode"] = "autonomous"
+	}
+	var turn struct {
+		ID  string `json:"turn_id"`
+		Seq uint64 `json:"seq"`
+	}
+	// Submitting may first have to resume a paused workstation.
+	slow(v.cl)
+	var apiErr *APIError
+	unreachable := func(err error) bool { return errors.As(err, &apiErr) && apiErr.Code == "agent_unreachable" }
+	err := v.cl.JSON("POST", agent+"/turns", body, &turn)
+	// A workstation just woken may still be starting its agent supervisor.
+	for tries := 1; tries < 3 && unreachable(err); tries++ {
+		time.Sleep(agentPollEvery)
+		err = v.cl.JSON("POST", agent+"/turns", body, &turn)
+	}
+	if !autonomous && errors.As(err, &apiErr) && apiErr.Status == http.StatusConflict &&
+		strings.Contains(apiErr.Msg, "cannot run in that mode") {
+		// The agent has no approval gate, so without --autonomous it runs nothing
+		// on its own, as the blocking chat call did.
+		body["mode"] = "supervised"
+		err = v.cl.JSON("POST", agent+"/turns", body, &turn)
+	}
+	if unreachable(err) || errors.As(err, &apiErr) && apiErr.Code == "agent_transport_unsupported" {
+		// ponytail: a workstation with no agent supervisor answers only the blocking call; drop this at its 2027-02-10 sunset.
+		v.method, v.rows, v.text = "POST", "", printField("reply")
+		raw, err := v.send(v.method, v.url(), map[string]any{"message": v.pos[1], "autonomous": autonomous})
+		if err != nil {
+			return v.c.fail(err)
+		}
+		return v.respond(raw)
+	}
+	if err != nil {
+		return v.c.fail(err)
+	}
+	if turn.ID == "" {
+		return v.c.fail(errors.New("the server accepted the message but named no turn"))
+	}
+	return v.followTurn(agent, turn.ID, turn.Seq)
+}
+
+// journalEvent is the part of an agent event that chat reads. A keepalive is
+// passed on with Type "keepalive" and no Seq.
+type journalEvent struct {
+	Seq     uint64 `json:"seq"`
+	Type    string `json:"type"`
+	TurnID  string `json:"turn_id"`
+	Payload struct {
+		Text     string `json:"text"`
+		Stream   string `json:"stream"`
+		Error    string `json:"error"`
+		Note     string `json:"note"`
+		ExitCode int    `json:"exit_code"`
+	} `json:"payload"`
+}
+
+// followTurn prints one turn's reply from the event stream until the turn
+// ends. A dropped stream resumes after the last event seen, so nothing is lost.
+func (v *verbCall) followTurn(agent, turnID string, cursor uint64) int {
+	c := v.c
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	later := fmt.Sprintf("turn %s keeps running; see its reply with: pilldrops agent turn %s %s", turnID, v.pos[0], turnID)
+	var reply, errText strings.Builder
+	noted := false
+
+	finish := func(ev journalEvent) int {
+		if ev.Type != "turn.finished" {
+			detail := cmp.Or(ev.Payload.Error, ev.Payload.Note)
+			if detail == "" && c.jsonOut {
+				// Text mode has already shown it on stderr.
+				detail = strings.TrimSpace(errText.String())
+			}
+			if detail == "" {
+				detail = fmt.Sprintf("the agent exited with code %d", ev.Payload.ExitCode)
+			}
+			if !c.jsonOut && reply.Len() > 0 && !strings.HasSuffix(reply.String(), "\n") {
+				fmt.Fprintln(c.stdout)
+			}
+			state := strings.TrimPrefix(ev.Type, "turn.")
+			return c.fail(fmt.Errorf("turn %s %s: %s", turnID, state, detail))
+		}
+		text := reply.String()
+		if strings.TrimSpace(text) == "" {
+			text = "(the agent finished without printing anything)"
+			if !c.jsonOut {
+				fmt.Fprintln(c.stdout, text)
+			}
+		} else if !c.jsonOut && !strings.HasSuffix(text, "\n") {
+			fmt.Fprintln(c.stdout)
+		}
+		if c.jsonOut {
+			printJSON(c.stdout, map[string]any{"reply": text, "turn_id": turnID, "state": "done"})
+		}
+		return ExitOK
+	}
+
+	stopped := func(why string) int {
+		if !c.jsonOut {
+			fmt.Fprintln(c.stderr)
+		}
+		return c.fail(errors.New(why + ": " + later))
+	}
+
+	// watch reads one connection: ended is false when it dropped before the turn
+	// did, and alive says the server kept it open with keepalives.
+	watch := func(stream io.ReadCloser) (exit int, ended, alive bool) {
+		events, done := make(chan journalEvent), make(chan struct{})
+		defer func() { close(done); _ = stream.Close() }()
+		go func() {
+			defer close(events)
+			in := bufio.NewScanner(stream)
+			in.Buffer(make([]byte, 1<<20), 16<<20) // one event can carry a whole agent answer
+			for in.Scan() {
+				var ev journalEvent
+				if data, ok := strings.CutPrefix(in.Text(), "data:"); ok {
+					_ = json.Unmarshal([]byte(strings.TrimSpace(data)), &ev)
+				} else if strings.HasPrefix(in.Text(), ":") {
+					ev.Type = "keepalive"
+				} else {
+					continue
+				}
+				select {
+				case events <- ev:
+				case <-done:
+					return
+				}
+			}
+		}()
+		idle := time.NewTimer(chatStreamIdle)
+		defer idle.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return stopped("stopped watching"), true, alive
+			case <-idle.C:
+				return 0, false, alive
+			case ev, open := <-events:
+				if !open {
+					return 0, false, alive
+				}
+				idle.Reset(chatStreamIdle)
+				alive = alive || ev.Type == "keepalive"
+				if ev.Seq <= cursor {
+					continue
+				}
+				cursor = ev.Seq
+				if ev.TurnID != turnID {
+					continue
+				}
+				switch ev.Type {
+				case "turn.output":
+					if ev.Payload.Stream == "stderr" {
+						errText.WriteString(ev.Payload.Text)
+						if !c.jsonOut && !c.quiet {
+							fmt.Fprint(c.stderr, ev.Payload.Text)
+						}
+						continue
+					}
+					reply.WriteString(ev.Payload.Text)
+					if !c.jsonOut {
+						fmt.Fprint(c.stdout, ev.Payload.Text)
+					}
+				case "approval.requested":
+					if !noted && !c.jsonOut && !c.quiet {
+						fmt.Fprintf(c.stderr, "the agent is waiting on an approval: pilldrops agent approvals %s\n", v.pos[0])
+						noted = true
+					}
+				case "turn.finished", "turn.failed", "turn.interrupted":
+					return finish(ev), true, alive
+				}
+			}
+		}
+	}
+
+	for stalls, first := 0, true; stalls < 5; first = false {
+		if !first {
+			select {
+			case <-ctx.Done():
+				return stopped("stopped watching")
+			case <-time.After(agentPollEvery):
+			}
+		}
+		start := cursor
+		stream, err := v.cl.StreamContext(ctx, fmt.Sprintf("%s/events?since_seq=%d", agent, cursor))
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.Status < 500 && apiErr.Status != http.StatusTooManyRequests {
+			return c.fail(err)
+		}
+		alive := false
+		if err == nil {
+			var exit int
+			var ended bool
+			if exit, ended, alive = watch(stream); ended {
+				return exit
+			}
+		}
+		// A connection held open for a long wait, an approval say, is not a stall.
+		if alive || cursor != start {
+			stalls = 0
+		} else {
+			stalls++
+		}
+	}
+	return stopped("lost the event stream")
 }
 
 func chatLinkVerbs() []apiVerb {
