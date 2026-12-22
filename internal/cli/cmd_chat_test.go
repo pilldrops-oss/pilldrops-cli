@@ -251,3 +251,37 @@ func TestChatReconnectsWhenTheStreamGoesSilent(t *testing.T) {
 		t.Fatalf("exit %d stdout %q stderr %q queries %v", code, out, errS, cs.queries)
 	}
 }
+
+// The transcript comes from the agent's turns, newest first on the wire, and
+// reads oldest first as the old /chat transcript did.
+func TestChatHistoryReadsTheAgentTurns(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/sandboxes/sb_1/agent/turns", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"served_from":"node","turns":[
+			{"id":"t3","request":"still going","state":"running","queued_at":"2026-12-22T10:02:00Z"},
+			{"id":"t2","request":"break it","state":"failed","error":"no API key","queued_at":"2026-12-22T10:01:00Z","ended_at":"2026-12-22T10:01:05Z"},
+			{"id":"t1","request":"say hi","state":"done","response":"hi","queued_at":"2026-12-22T10:00:00Z","ended_at":"2026-12-22T10:00:09Z"}]}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	code, out, errS := authedCLI(t, srv, "--json", "chat", "sb_1", "--limit", "4")
+	var got []map[string]string
+	if err := json.Unmarshal([]byte(out), &got); err != nil || code != ExitOK {
+		t.Fatalf("exit %d stdout %q stderr %q", code, out, errS)
+	}
+	want := []string{"agent hi 2026-12-22T10:00:09Z", "user break it 2026-12-22T10:01:00Z",
+		"agent no API key 2026-12-22T10:01:05Z", "user still going 2026-12-22T10:02:00Z"}
+	var lines []string
+	for _, m := range got {
+		lines = append(lines, m["role"]+" "+m["text"]+" "+m["at"])
+	}
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("messages\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+
+	code, out, errS = authedCLI(t, srv, "chat", "sb_1")
+	if code != ExitOK || !strings.Contains(out, "say hi") || strings.Index(out, "say hi") > strings.Index(out, "still going") {
+		t.Fatalf("exit %d stdout %q stderr %q", code, out, errS)
+	}
+}

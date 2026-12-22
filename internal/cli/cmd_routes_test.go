@@ -87,7 +87,8 @@ var customerRoutes = []struct {
 
 	{"GET /v1/integrations", []string{"integrations"}},
 	{"GET /v1/sandboxes/{id}/integrations", []string{"sandbox", "integrations", "sb_1"}},
-	{"GET /v1/sandboxes/{id}/chat", []string{"chat", "sb_1"}},
+	{"GET /v1/sandboxes/{id}/agent/turns", []string{"chat", "sb_1"}},
+	{"GET /v1/sandboxes/{id}/chat", nil},
 	{"POST /v1/sandboxes/{id}/chat", nil},
 	{"POST /v1/sandboxes/{id}/chat-link", []string{"chat-link", "sb_1", "--read-only"}},
 	{"DELETE /v1/sandboxes/{id}/chat-link", []string{"chat-link", "rm", "sb_1", "--confirm"}},
@@ -129,6 +130,7 @@ var skippedRoutes = map[string]string{
 	"PATCH /v1/threads/{id}":                                    "reachable through api: an opaque transcript store",
 	"POST /v1/sandboxes/{id}/integrations":                      "sandbox integrations add|rm use it, after a read",
 	"POST /v1/sandboxes/{id}/chat":                              "deprecated blocking call; chat sends agent turns (TestChatStreamsTheReplyOfItsOwnTurn)",
+	"GET /v1/sandboxes/{id}/chat":                               "deprecated transcript; chat reads agent turns (TestChatHistoryReadsTheAgentTurns)",
 	"/v1/members":                                               "team verbs, on a session: TestTeamLoginStoresASessionAndUsesIt",
 	"/v1/orgs":                                                  "team verbs, on a session: TestTeamLoginStoresASessionAndUsesIt",
 }

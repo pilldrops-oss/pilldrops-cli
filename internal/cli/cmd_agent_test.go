@@ -278,11 +278,13 @@ func TestSandboxIntegrationsEditsTheWholeSet(t *testing.T) {
 func TestChatSendsOrReads(t *testing.T) {
 	var body map[string]any
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /v1/sandboxes/sb_1/agent/turns", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/v1/sandboxes/sb_1/agent/turns", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(501)
 		_, _ = w.Write([]byte(`{"error":"no supervisor","code":"agent_transport_unsupported"}`))
 	})
-	mux.HandleFunc("GET /v1/sandboxes/sb_1/chat", func(w http.ResponseWriter, _ *http.Request) {
+	var query string
+	mux.HandleFunc("GET /v1/sandboxes/sb_1/chat", func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
 		_, _ = w.Write([]byte(`{"messages":[{"role":"user","text":"hello","at":1}]}`))
 	})
 	mux.HandleFunc("POST /v1/sandboxes/sb_1/chat", func(w http.ResponseWriter, r *http.Request) {
@@ -291,8 +293,8 @@ func TestChatSendsOrReads(t *testing.T) {
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	if code, out, _ := authedCLI(t, srv, "chat", "sb_1"); code != ExitOK || !strings.Contains(out, "hello") {
-		t.Fatalf("read: exit %d stdout %q", code, out)
+	if code, out, _ := authedCLI(t, srv, "chat", "sb_1", "--limit", "5"); code != ExitOK || !strings.Contains(out, "hello") || query != "limit=5" {
+		t.Fatalf("read: exit %d stdout %q query %q", code, out, query)
 	}
 	code, out, _ := authedCLI(t, srv, "chat", "sb_1", "hi", "--autonomous")
 	if code != ExitOK || strings.TrimSpace(out) != "hi back" || body["autonomous"] != true || body["message"] != "hi" {

@@ -289,13 +289,56 @@ func chatVerbs() []apiVerb {
 			limit := fs.Int("limit", 0, "transcript entries to show")
 			return func(v *verbCall) error {
 				if len(v.pos) == 1 {
-					v.path = withQuery(v.path, "limit", *limit)
+					v.run = func(v *verbCall) int { return v.chatHistory(*limit) }
 					return nil
 				}
 				v.run = func(v *verbCall) int { return v.chat(*autonomous) }
 				return nil
 			}
 		}}}
+}
+
+// chatHistory prints the transcript, oldest first, from the agent's turns,
+// which the server lists newest first. --limit keeps the last N entries.
+func (v *verbCall) chatHistory(limit int) int {
+	var list struct {
+		Turns []struct {
+			Request  string `json:"request"`
+			Response string `json:"response"`
+			Error    string `json:"error"`
+			QueuedAt string `json:"queued_at"`
+			EndedAt  string `json:"ended_at"`
+		} `json:"turns"`
+	}
+	err := v.cl.JSON("GET", "/v1/sandboxes/"+url.PathEscape(v.pos[0])+"/agent/turns", nil, &list)
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && (apiErr.Code == "agent_unreachable" || apiErr.Code == "agent_transport_unsupported") {
+		// ponytail: such a workstation chats on the blocking call, which keeps this transcript; drop at its 2027-08-10 sunset.
+		raw, err := v.send("GET", withQuery(v.url(), "limit", limit), nil)
+		if err != nil {
+			return v.c.fail(err)
+		}
+		return v.respond(raw)
+	}
+	if err != nil {
+		return v.c.fail(err)
+	}
+	messages := []map[string]string{}
+	for _, turn := range slices.Backward(list.Turns) {
+		messages = append(messages, map[string]string{"role": "user", "text": turn.Request, "at": turn.QueuedAt})
+		if turn.EndedAt != "" {
+			reply := cmp.Or(turn.Response, turn.Error, "(no reply)")
+			messages = append(messages, map[string]string{"role": "agent", "text": reply, "at": turn.EndedAt})
+		}
+	}
+	if limit > 0 && len(messages) > limit {
+		messages = messages[len(messages)-limit:]
+	}
+	raw, err := json.Marshal(map[string]any{"messages": messages})
+	if err != nil {
+		return v.c.fail(err)
+	}
+	return v.respond(raw)
 }
 
 // chatStreamIdle is how long the event stream may stay silent before it counts
@@ -332,7 +375,7 @@ func (v *verbCall) chat(autonomous bool) int {
 		err = v.cl.JSON("POST", agent+"/turns", body, &turn)
 	}
 	if unreachable(err) || errors.As(err, &apiErr) && apiErr.Code == "agent_transport_unsupported" {
-		// ponytail: a workstation with no agent supervisor answers only the blocking call; drop this at its 2027-02-10 sunset.
+		// ponytail: a workstation with no agent supervisor answers only the blocking call; drop this at its 2027-08-10 sunset.
 		v.method, v.rows, v.text = "POST", "", printField("reply")
 		raw, err := v.send(v.method, v.url(), map[string]any{"message": v.pos[1], "autonomous": autonomous})
 		if err != nil {
