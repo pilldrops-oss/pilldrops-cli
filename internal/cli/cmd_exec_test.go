@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A pipe reaches the remote command; an empty or terminal stdin sends none.
@@ -159,5 +160,52 @@ func TestExecEnvFlagRejectsBadFormat(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := Run([]string{"exec", "sb_1", "--env", "NOEQUALS", "--", "true"}, &out, &errb); code != ExitUsage {
 		t.Fatalf("bad --env = %d, want ExitUsage", code)
+	}
+}
+
+// A server that answers with headers and never a body must not hold exec past
+// its --timeout plus the margin; the fixed 60 s client used to.
+func TestExecGivesUpWhenTheAnswerNeverComes(t *testing.T) {
+	margin := execAnswerMargin
+	execAnswerMargin = 0
+	t.Cleanup(func() { execAnswerMargin = margin })
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/sandboxes/sb_1/exec", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	cpEnv(t, srv.URL)
+
+	done := make(chan int, 1)
+	var out, errb bytes.Buffer
+	go func() { done <- Run([]string{"exec", "sb_1", "--timeout", "1", "--", "echo", "ok"}, &out, &errb) }()
+	select {
+	case code := <-done:
+		if code == ExitOK {
+			t.Fatalf("exec = 0 with no answer; stderr %q", errb.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("exec still waiting 10s into a 1s --timeout")
+	}
+}
+
+func TestExecClientTimeoutCoversTheCommand(t *testing.T) {
+	if got := execClientTimeout(300); got <= 300*time.Second {
+		t.Errorf("--timeout 300 waits %v, want longer than the command may run", got)
+	}
+	if got := execClientTimeout(0); got <= serverDefaultExecTimeout {
+		t.Errorf("no --timeout waits %v, want longer than the server default %v", got, serverDefaultExecTimeout)
+	}
+	if got := execClientTimeout(1 << 62); got <= 0 || got > execClientTimeout(serverMaxExecSeconds) {
+		t.Errorf("a huge --timeout waits %v, want the server's cap plus the margin", got)
 	}
 }

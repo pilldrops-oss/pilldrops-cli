@@ -107,12 +107,20 @@ func apiError(status int, body []byte) *APIError {
 // Stream opens a server-sent event stream. It has no timeout, unlike Raw: a
 // healthy stream never ends. The caller closes the body.
 func (c *Client) Stream(path string) (io.ReadCloser, error) {
-	req, err := http.NewRequest("GET", c.Base+path, nil)
+	return c.StreamContext(context.Background(), path)
+}
+
+// StreamContext is Stream that gives up when ctx is cancelled.
+func (c *Client) StreamContext(ctx context.Context, path string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", c.Base+path, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", userAgent())
 	req.Header.Set("Authorization", "Bearer "+c.Key)
+	if c.Org != "" {
+		req.Header.Set("X-PD-Org", c.Org)
+	}
 	req.Header.Set("Accept", "text/event-stream")
 	resp, err := (&http.Client{}).Do(req)
 	if err != nil {
