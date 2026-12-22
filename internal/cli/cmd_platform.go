@@ -312,8 +312,8 @@ func (v *verbCall) chatHistory(limit int) int {
 	}
 	err := v.cl.JSON("GET", "/v1/sandboxes/"+url.PathEscape(v.pos[0])+"/agent/turns", nil, &list)
 	var apiErr *APIError
-	if errors.As(err, &apiErr) && (apiErr.Code == "agent_unreachable" || apiErr.Code == "agent_transport_unsupported") {
-		// ponytail: such a workstation chats on the blocking call, which keeps this transcript; drop at its 2027-08-10 sunset.
+	if errors.As(err, &apiErr) && slices.Contains([]string{"agent_unreachable", "agent_transport_unsupported", "agent_not_supported"}, apiErr.Code) {
+		// ponytail: a sandbox with no agent supervisor keeps its transcript on the blocking call; drop at its 2027-08-10 sunset.
 		raw, err := v.send("GET", withQuery(v.url(), "limit", limit), nil)
 		if err != nil {
 			return v.c.fail(err)

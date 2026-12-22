@@ -285,3 +285,20 @@ func TestChatHistoryReadsTheAgentTurns(t *testing.T) {
 		t.Fatalf("exit %d stdout %q stderr %q", code, out, errS)
 	}
 }
+
+func TestChatHistoryOfAPlainSandboxReadsTheOldTranscript(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/sandboxes/sb_1/agent/turns", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(404)
+		_, _ = w.Write([]byte(`{"error":"sandbox not found","code":"agent_not_supported"}`))
+	})
+	mux.HandleFunc("GET /v1/sandboxes/sb_1/chat", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"messages":[]}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	if code, out, errS := authedCLI(t, srv, "--json", "chat", "sb_1"); code != ExitOK {
+		t.Fatalf("exit %d stdout %q stderr %q", code, out, errS)
+	}
+}
